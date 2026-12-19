@@ -1,0 +1,5 @@
+discord.py
+redgifs
+Pillow
+yt_dlp
+aiohttp
