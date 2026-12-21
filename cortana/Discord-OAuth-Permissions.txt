@@ -1,0 +1,12 @@
+scopes
+	bot
+
+bot permissions
+	view channels
+	send messages
+	send messages in threads
+	attach files
+	read message history
+	add reactions
+
+https://discord.com/oauth2/authorize?client_id=1572090105739612210&permissions=274878008384&integration_type=0&scope=bot
