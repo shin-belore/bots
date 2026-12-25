@@ -1,3 +1,6 @@
+policy
+	private bot (Public Bot OFF; owner install only)
+
 scopes
 	bot
 
@@ -5,8 +8,21 @@ bot permissions
 	view channels
 	send messages
 	send messages in threads
-	attach files
+	embed links          # used by AgnosticBot.log_error()
+	attach files         # optional / unused by current plugins
 	read message history
 	add reactions
 
-https://discord.com/oauth2/authorize?client_id=1572090105739612210&permissions=274878008384&integration_type=0&scope=bot
+gateway intents (Developer Portal)
+	message content intent (required)
+	server members intent  (required for member_welcome plugin)
+	presence intent        (off)
+
+reference ids
+	member role:   1582568428932440233
+	welcome ch:    1582568431272595581
+	chat ch:       1582568432254189786
+	error log ch:  <from .env ERROR_LOG_CHANNEL_ID>
+
+invite url (verify bitfield if editing permissions)
+	https://discord.com/oauth2/authorize?client_id=1572090105739612210&permissions=274878008384&integration_type=0&scope=bot
