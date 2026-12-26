@@ -12,10 +12,10 @@ from redgifs.enums import Order
 
 from plugins.media_grabber import MAX_SIZE_BYTES, compress_image, compress_video
 
-TAGS = ["girls pee", "girls panties", "girl cock", "upskirt", "girls butthole"]
+TAGS = ["panty peel", "girlcock", "upskirt", "ahegao"]
 SENT_IDS_PATH = Path(__file__).resolve().parent.parent / "sent_ids.json"
 MAX_SENT_IDS = 2000
-
+MINUTES_TO_POST = os.getenv("MINUTES_TO_POST")
 
 class RedgifsAutopostPlugin(commands.Cog):
     def __init__(self, bot):
@@ -50,7 +50,7 @@ class RedgifsAutopostPlugin(commands.Cog):
         if self.rg_api:
             await self.rg_api.close()
 
-    @tasks.loop(minutes=15)
+    @tasks.loop(minutes=MINUTES_TO_POST)
     async def post_random_media(self):
         assert self.rg_api is not None
         channel = self.bot.get_channel(self.target_channel_id)
