@@ -19,7 +19,7 @@ import personality
 
 load_dotenv()
 
-ERROR_LOG_CHANNEL_ID = int(os.getenv("ERROR_LOG_CHANNEL_ID", "0"))
+ERROR_LOG_CHANNEL_ID = int(os.getenv("ERROR_LOG_CHANNEL_ID"))
 MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 5.0
 COOLDOWN_SECONDS = 5.0
