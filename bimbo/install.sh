@@ -7,6 +7,6 @@ mkdir -p .venvs
 python3 -m venv .venvs/MyEnv
 
 .venvs/MyEnv/bin/python -m pip install --upgrade pip
-.venvs/MyEnv/bin/python -m pip install --upgrade discord.py redgifs Pillow yt_dlp aiohttp
+.venvs/MyEnv/bin/python -m pip install --upgrade discord.py python-dotenv google-genai pydantic aiohttp Pillow redgifs yt-dlp
 
-.venvs/MyEnv/bin/python bimbo.py
+.venvs/MyEnv/bin/python bot.py
