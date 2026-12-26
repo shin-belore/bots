@@ -66,10 +66,10 @@ class ChatWatchdogPlugin(commands.Cog):
             self.bot.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=text)])
             )
-            sent = await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+            await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
             if emoji:
                 try:
-                    await sent.add_reaction(emoji)
+                    await orig.add_reaction(emoji)
                 except discord.HTTPException:
                     pass
         except asyncio.CancelledError:

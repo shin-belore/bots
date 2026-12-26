@@ -216,7 +216,7 @@ class AgnosticBot(commands.Bot):
                 sent = await message.reply(reply_text, mention_author=False)
                 if emoji:
                     try:
-                        await sent.add_reaction(emoji)
+                        await message.add_reaction(emoji)
                     except discord.HTTPException:
                         pass
             except Exception as e:
