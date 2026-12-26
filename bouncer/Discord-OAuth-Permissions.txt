@@ -1,7 +1,23 @@
+policy
+	private bot (Public Bot OFF; owner install only)
+
 scopes
 	bot
 
 bot permissions
-	kick
+	view channels
+	send messages
+	send messages in threads
+	embed links          # used by AgnosticBot.log_error()
+	attach files         # optional / unused by current plugins
+	read message history
+	add reactions
 
-https://discord.com/oauth2/authorize?client_id=1584420481128210445&permissions=2&integration_type=0&scope=bot
+gateway intents (Developer Portal)
+	message content intent (required)
+	presence intent        (off)
+
+reference ids
+
+invite url (verify bitfield if editing permissions)
+	https://discord.com/oauth2/authorize?client_id=1584420481128210445&permissions=274878024768&integration_type=0&scope=bot
