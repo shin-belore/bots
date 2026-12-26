@@ -21,7 +21,7 @@ class RedgifsAutopostPlugin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.rg_api: API | None = None
-        self.target_channel_id = int(os.getenv("TARGET_CHANNEL_ID", "1575384732747960320"))
+        self.target_channel_id = int(os.getenv("TARGET_CHANNEL_ID"))
         self.sent_ids: deque[str] = deque(self._load_sent_ids(), maxlen=MAX_SENT_IDS)
 
     @staticmethod
