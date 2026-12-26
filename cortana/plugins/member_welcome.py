@@ -49,21 +49,23 @@ class MemberWelcomePlugin(commands.Cog):
         )
 
         try:
-            response = await self.bot.generate_with_retry(
+            text, emoji = await self.bot.generate_structured_reply(
                 contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
-                config=types.GenerateContentConfig(
-                    system_instruction=personality.SYSTEM_PROMPT,
-                    temperature=0.85,
-                ),
+                system_instruction=personality.SYSTEM_PROMPT,
+                temperature=0.85,
             )
-            text = (response.text or "").strip()
             if not text:
                 return
             if len(text) > 1990:
                 text = text[:1987] + "..."
 
             await asyncio.sleep(2)
-            await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[after]))
+            sent = await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[after]))
+            if emoji:
+                try:
+                    await sent.add_reaction(emoji)
+                except discord.HTTPException:
+                    pass
         except Exception as e:
             await self.bot.log_error("Welcome Greeting", e)
 

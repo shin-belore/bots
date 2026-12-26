@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import time
 import asyncio
@@ -24,9 +25,9 @@ RETRY_DELAY_SECONDS = 5.0
 COOLDOWN_SECONDS = 5.0
 
 
-class CortanaResponse(BaseModel):
-    reaction_emoji: str
-    reply_text: str
+class StructuredReactionResponse(BaseModel):
+    reaction: str
+    content: str
 
 
 class AgnosticBot(commands.Bot):
@@ -108,6 +109,44 @@ class AgnosticBot(commands.Bot):
                 return await self.generate_with_retry(contents, config, attempt=attempt + 1)
             raise
 
+    @staticmethod
+    def parse_structured_response(raw_text: str | None, fallback_text: str = "") -> tuple[str, str]:
+        raw = (raw_text or "").strip()
+        if not raw:
+            return "", ""
+
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
+        try:
+            data = json.loads(cleaned)
+            if isinstance(data, dict):
+                text = (data.get("content") or data.get("reply_text") or fallback_text).strip()
+                emoji = (data.get("reaction") or data.get("reaction_emoji") or "").strip()
+                return text, emoji
+        except json.JSONDecodeError:
+            pass
+
+        return cleaned, ""
+
+    async def generate_structured_reply(
+        self,
+        contents: list[types.Content],
+        system_instruction: str = personality.SYSTEM_PROMPT,
+        temperature: float = 0.8,
+        fallback_text: str = "",
+    ) -> tuple[str, str]:
+        response = await self.generate_with_retry(
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=temperature,
+                response_mime_type="application/json",
+                response_schema=StructuredReactionResponse,
+            ),
+        )
+        if not response.text:
+            raise ValueError("Empty response from Gemini.")
+        return self.parse_structured_response(response.text, fallback_text=fallback_text)
+
     async def is_reply_to_bot(self, message: discord.Message) -> bool:
         if not message.reference or not message.reference.message_id or not self.user:
             return False
@@ -160,21 +199,13 @@ class AgnosticBot(commands.Bot):
 
         async with message.channel.typing():
             try:
-                response = await self.generate_with_retry(
+                reply_text, emoji = await self.generate_structured_reply(
                     contents=list(self.chat_histories[channel_id]),
-                    config=types.GenerateContentConfig(
-                        system_instruction=personality.SYSTEM_PROMPT,
-                        temperature=0.8,
-                        response_mime_type="application/json",
-                        response_schema=CortanaResponse,
-                    ),
+                    system_instruction=personality.SYSTEM_PROMPT,
+                    temperature=0.8,
+                    fallback_text="I drew a blank—try asking that again!",
                 )
-                if not response.text:
-                    raise ValueError("Empty response from Gemini.")
-
-                data = json.loads(response.text)
-                reply_text = data.get("reply_text") or "I drew a blank—try asking that again!"
-                emoji = (data.get("reaction_emoji") or "").strip()
+                reply_text = reply_text or "I drew a blank—try asking that again!"
 
                 self.chat_histories[channel_id].append(
                     types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
@@ -185,7 +216,7 @@ class AgnosticBot(commands.Bot):
                 sent = await message.reply(reply_text, mention_author=False)
                 if emoji:
                     try:
-                        await message.add_reaction(emoji)
+                        await sent.add_reaction(emoji)
                     except discord.HTTPException:
                         pass
             except Exception as e:

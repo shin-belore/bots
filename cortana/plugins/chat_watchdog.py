@@ -53,14 +53,11 @@ class ChatWatchdogPlugin(commands.Cog):
                 content=content[:500],
             )
 
-            response = await self.bot.generate_with_retry(
+            text, emoji = await self.bot.generate_structured_reply(
                 contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
-                config=types.GenerateContentConfig(
-                    system_instruction=personality.SYSTEM_PROMPT,
-                    temperature=0.85,
-                ),
+                system_instruction=personality.SYSTEM_PROMPT,
+                temperature=0.85,
             )
-            text = (response.text or "").strip()
             if not text:
                 return
             if len(text) > 1990:
@@ -69,7 +66,12 @@ class ChatWatchdogPlugin(commands.Cog):
             self.bot.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=text)])
             )
-            await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+            sent = await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+            if emoji:
+                try:
+                    await sent.add_reaction(emoji)
+                except discord.HTTPException:
+                    pass
         except asyncio.CancelledError:
             return
         except Exception as e:
