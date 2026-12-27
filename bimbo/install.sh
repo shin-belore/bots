@@ -9,4 +9,4 @@ python3 -m venv .venvs/MyEnv
 .venvs/MyEnv/bin/python -m pip install --upgrade pip
 .venvs/MyEnv/bin/python -m pip install --upgrade -r requirements.txt
 
-.venvs/MyEnv/bin/python bot.py
+#.venvs/MyEnv/bin/python bot.py

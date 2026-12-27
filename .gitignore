@@ -2,3 +2,4 @@
 .venvs
 .env
 *.zip
+*__pycache__
