@@ -7,7 +7,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/bots/bimbo
-EnvironmentFile=/opt/bots/.env
+EnvironmentFile=/opt/bots/bimbo/.env
 ExecStart=/opt/bots/bimbo/.venvs/MyEnv/bin/python -u bot.py
 Restart=always
 RestartSec=5

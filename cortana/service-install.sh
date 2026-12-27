@@ -7,7 +7,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/bots/cortana
-EnvironmentFile=/opt/bots/.env
+EnvironmentFile=/opt/bots/cotana/.env
 ExecStart=/opt/bots/cortana/.venvs/MyEnv/bin/python -u bot.py
 Restart=always
 RestartSec=5
