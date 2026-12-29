@@ -231,7 +231,7 @@ class AgnosticBot(commands.Bot):
                 if len(reply_text) > 1990:
                     reply_text = reply_text[:1987] + "..."
 
-                await human_pause(
+                await self.human_pause(
                     message.channel,
                     message.content,
                     min_delay=1.2,
