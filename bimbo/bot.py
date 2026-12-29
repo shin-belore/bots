@@ -178,17 +178,15 @@ class AgnosticBot(commands.Bot):
         chars_per_second: float = 28.0,
         allow_mid_pauses: bool = True,
     ) -> None:
-        # 1. Silent reading/thinking delay BEFORE the typing indicator ever appears
-        read_factor = min(len(prompt_text) / 140.0, 1.0) * (max_read_delay - min_read_delay)
+        read_factor = min(len(prompt_text) / 140.0, 1.0) * max(max_read_delay - min_read_delay, 0.0)
         read_delay = min(random.uniform(0.85, 1.15) * (min_read_delay + read_factor), max_read_delay)
-        await asyncio.sleep(read_delay)
+        if read_delay > 0:
+            await asyncio.sleep(read_delay)
 
-        # 2. Calculate total active typing duration (hard-capped at max_type_delay)
         raw_type = len(reply_text) / max(chars_per_second, 1.0)
         base_type = min(max(raw_type, min_type_delay), max_type_delay)
         total_type_time = min(random.uniform(base_type * 0.85, base_type * 1.15), max_type_delay)
 
-        # 3. Split longer replies into 2-3 typing bursts with silent pauses in between
         if allow_mid_pauses and total_type_time >= 4.5 and hasattr(channel, "typing"):
             bursts = 3 if total_type_time >= 9.0 else 2
             remaining = total_type_time
@@ -197,15 +195,12 @@ class AgnosticBot(commands.Bot):
                 if i == bursts - 1:
                     chunk = remaining
                 else:
-                    # Take 35%-55% of remaining typing time for this burst
                     chunk = remaining * random.uniform(0.35, 0.55)
                     remaining -= chunk
 
                 async with channel.typing():
                     await asyncio.sleep(chunk)
 
-                # Pause silently between bursts (Discord clears typing ~8-10s after exit,
-                # or immediately when a message is sent; a 2-4s pause mimics hesitating)
                 if i < bursts - 1:
                     await asyncio.sleep(random.uniform(2.0, 4.5))
         elif hasattr(channel, "typing"):
@@ -258,18 +253,18 @@ class AgnosticBot(commands.Bot):
             if len(reply_text) > 1990:
                 reply_text = reply_text[:1987] + "..."
 
-            if hasattr(self.bot, "human_pause"):
-                await self.bot.human_pause(
-                    channel,
-                    prompt,
-                    text,
-                    min_read_delay=0.0,
-                    max_read_delay=0.0,
-                    min_type_delay=2.0,
-                    max_type_delay=9.0,
-                    chars_per_second=32.0,
-                    allow_mid_pauses=True,
-                )
+            await self.human_pause(
+                message.channel,
+                clean_text,
+                reply_text,
+                min_read_delay=1.5,
+                max_read_delay=5.0,
+                min_type_delay=1.2,
+                max_type_delay=14.0,
+                chars_per_second=28.0,
+                allow_mid_pauses=True,
+            )
+
             sent = await message.reply(reply_text, mention_author=False)
             if emoji:
                 try:
@@ -281,6 +276,8 @@ class AgnosticBot(commands.Bot):
             if self.chat_histories[channel_id]:
                 self.chat_histories[channel_id].pop()
             await message.reply("Sorry, I'm pooping. Try again in a moment.")
+
+        await self.process_commands(message)
 
 if __name__ == "__main__":
     bot = AgnosticBot()
