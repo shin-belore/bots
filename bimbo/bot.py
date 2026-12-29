@@ -239,8 +239,8 @@ class AgnosticBot(commands.Bot):
                     message.content,
                     reply_text,
                     min_delay=1.5,
-                    max_delay=12.0,
-                    chars_per_second=42.0,
+                    max_delay=20.0,
+                    chars_per_second=18.0,
                     show_typing=False,
                 )
                 await message.reply(reply_text, mention_author=False)
