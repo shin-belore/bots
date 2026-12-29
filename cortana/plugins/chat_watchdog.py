@@ -66,6 +66,18 @@ class ChatWatchdogPlugin(commands.Cog):
             self.bot.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=text)])
             )
+            if hasattr(self.bot, "human_pause"):
+                await self.bot.human_pause(
+                    channel,
+                    content,
+                    text,
+                    min_read_delay=1.0,
+                    max_read_delay=3.0,
+                    min_type_delay=2.0,
+                    max_type_delay=10.0,
+                    chars_per_second=30.0,
+                    allow_mid_pauses=True,
+                )
             await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
             if emoji:
                 try:

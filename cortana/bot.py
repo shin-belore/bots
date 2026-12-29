@@ -168,21 +168,48 @@ class AgnosticBot(commands.Bot):
         prompt_text: str = "",
         reply_text: str = "",
         *,
-        min_delay: float = 1.5,
-        max_delay: float = 12.0,
-        chars_per_second: float = 42.0,
-        show_typing: bool = True,
+        min_read_delay: float = 1.5,
+        max_read_delay: float = 5.0,
+        min_type_delay: float = 1.2,
+        max_type_delay: float = 14.0,
+        chars_per_second: float = 28.0,
+        allow_mid_pauses: bool = True,
     ) -> None:
-        prompt_factor = min(len(prompt_text) / 160.0, 1.0) * 1.2
-        reply_delay = len(reply_text) / max(chars_per_second, 1.0)
-        base = min(max(min_delay + prompt_factor + reply_delay, min_delay), max_delay)
-        delay = random.uniform(base * 0.8, base * 1.15)
+        # 1. Silent reading/thinking delay BEFORE the typing indicator ever appears
+        read_factor = min(len(prompt_text) / 140.0, 1.0) * (max_read_delay - min_read_delay)
+        read_delay = min(random.uniform(0.85, 1.15) * (min_read_delay + read_factor), max_read_delay)
+        await asyncio.sleep(read_delay)
 
-        if show_typing and hasattr(channel, "typing"):
+        # 2. Calculate total active typing duration (hard-capped at max_type_delay)
+        raw_type = len(reply_text) / max(chars_per_second, 1.0)
+        base_type = min(max(raw_type, min_type_delay), max_type_delay)
+        total_type_time = min(random.uniform(base_type * 0.85, base_type * 1.15), max_type_delay)
+
+        # 3. Split longer replies into 2-3 typing bursts with silent pauses in between
+        if allow_mid_pauses and total_type_time >= 4.5 and hasattr(channel, "typing"):
+            bursts = 3 if total_type_time >= 9.0 else 2
+            remaining = total_type_time
+
+            for i in range(bursts):
+                if i == bursts - 1:
+                    chunk = remaining
+                else:
+                    # Take 35%-55% of remaining typing time for this burst
+                    chunk = remaining * random.uniform(0.35, 0.55)
+                    remaining -= chunk
+
+                async with channel.typing():
+                    await asyncio.sleep(chunk)
+
+                # Pause silently between bursts (Discord clears typing ~8-10s after exit,
+                # or immediately when a message is sent; a 2-4s pause mimics hesitating)
+                if i < bursts - 1:
+                    await asyncio.sleep(random.uniform(2.0, 4.5))
+        elif hasattr(channel, "typing"):
             async with channel.typing():
-                await asyncio.sleep(delay)
+                await asyncio.sleep(total_type_time)
         else:
-            await asyncio.sleep(delay)
+            await asyncio.sleep(total_type_time)
 
     async def on_message(self, message: discord.Message):
         if message.author.bot:
@@ -220,45 +247,44 @@ class AgnosticBot(commands.Bot):
             types.Content(role="user", parts=[types.Part.from_text(text=f"[{message.author.display_name}]: {clean_text}")])
         )
 
-        async with message.channel.typing():
-            try:
-                reply_text, emoji = await self.generate_structured_reply(
-                    contents=list(self.chat_histories[channel_id]),
-                    system_instruction=personality.SYSTEM_PROMPT,
-                    temperature=0.8,
-                    fallback_text="I drew a blank—try asking that again!",
+        try:
+            reply_text, emoji = await self.generate_structured_reply(
+                contents=list(self.chat_histories[channel_id]),
+                system_instruction=personality.SYSTEM_PROMPT,
+                temperature=0.8,
+                fallback_text="My brain is on my big butt right now, try asking that again!",
+            )
+            reply_text = reply_text or "I was busy masturbating, try asking that again!"
+
+            self.chat_histories[channel_id].append(
+                types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
+            )
+            if len(reply_text) > 1990:
+                reply_text = reply_text[:1987] + "..."
+
+            if hasattr(self.bot, "human_pause"):
+                await self.bot.human_pause(
+                    channel,
+                    prompt,
+                    text,
+                    min_read_delay=0.0,
+                    max_read_delay=0.0,
+                    min_type_delay=2.0,
+                    max_type_delay=9.0,
+                    chars_per_second=32.0,
+                    allow_mid_pauses=True,
                 )
-                reply_text = reply_text or "I drew a blank—try asking that again!"
-
-                self.chat_histories[channel_id].append(
-                    types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
-                )
-                if len(reply_text) > 1990:
-                    reply_text = reply_text[:1987] + "..."
-
-                await self.human_pause(
-                    message.channel,
-                    message.content,
-                    reply_text,
-                    min_delay=1.5,
-                    max_delay=20.0,
-                    chars_per_second=18.0,
-                    show_typing=False,
-                )
-                sent = await message.reply(reply_text, mention_author=False)
-                if emoji:
-                    try:
-                        await message.add_reaction(emoji)
-                    except discord.HTTPException:
-                        pass
-            except Exception as e:
-                await self.log_error("Gemini Generation", e, message=message)
-                if self.chat_histories[channel_id]:
-                    self.chat_histories[channel_id].pop()
-                await message.reply("My neural net hit a temporary snag. Try again in a moment.")
-
-        await self.process_commands(message)
-
+            sent = await message.reply(reply_text, mention_author=False)
+            if emoji:
+                try:
+                    await message.add_reaction(emoji)
+                except discord.HTTPException:
+                    pass
+        except Exception as e:
+            await self.log_error("Gemini Generation", e, message=message)
+            if self.chat_histories[channel_id]:
+                self.chat_histories[channel_id].pop()
+            await message.reply("Sorry, I'm pooping. Try again in a moment.")
 
 if __name__ == "__main__":
     bot = AgnosticBot()
