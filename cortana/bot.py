@@ -2,6 +2,7 @@ import os
 import re
 import json
 import time
+import random
 import asyncio
 import traceback
 from pathlib import Path
@@ -161,6 +162,24 @@ class AgnosticBot(commands.Bot):
     async def on_ready(self):
         print(f"{self.user} is online (ID: {self.user.id})", flush=True)
 
+    async def human_pause(
+        channel: discord.abc.Messageable,
+        prompt_text: str = "",
+        *,
+        min_delay: float = 1.0,
+        max_delay: float = 4.0,
+        show_typing: bool = True,
+    ) -> None:
+        length_factor = min(len(prompt_text) / 120.0, 1.0)
+        base = min_delay + (max_delay - min_delay) * length_factor
+        delay = max(0.2, random.uniform(base * 0.75, base * 1.25))
+
+        if show_typing and hasattr(channel, "typing"):
+            async with channel.typing():
+                await asyncio.sleep(delay)
+        else:
+            await asyncio.sleep(delay)
+
     async def on_message(self, message: discord.Message):
         if message.author.bot:
             return
@@ -213,6 +232,13 @@ class AgnosticBot(commands.Bot):
                 if len(reply_text) > 1990:
                     reply_text = reply_text[:1987] + "..."
 
+                await human_pause(
+                    message.channel,
+                    message.content,
+                    min_delay=1.2,
+                    max_delay=4.5,
+                    show_typing=False,
+                )
                 sent = await message.reply(reply_text, mention_author=False)
                 if emoji:
                     try:
