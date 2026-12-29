@@ -1,8 +1,20 @@
 import os
+import random
 import discord
 from discord.ext import commands
 
 WATCH_CHANNEL_ID = int(os.environ["WATCH_CHANNEL_ID"])
+
+SECURITY_EMOJIS = (
+    "👀",  # eyes / watching
+    "🛡️",  # shield
+    "🔒",  # locked
+    "🛂",  # passport control / checkpoint
+    "🚨",  # alert / patrol
+    "🔍",  # inspection
+    "🪪",  # ID check
+    "🚧",  # barrier / checkpoint
+)
 
 
 class ChannelWatchPlugin(commands.Cog):
@@ -12,7 +24,11 @@ class ChannelWatchPlugin(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
-        if message.author.bot or message.channel.id != WATCH_CHANNEL_ID:
+        if message.author.bot:
+            return
+
+        # Strictly limit reactions to the watched channel
+        if message.channel.id != WATCH_CHANNEL_ID:
             return
 
         key = (message.channel.id, message.author.id)
@@ -20,8 +36,9 @@ class ChannelWatchPlugin(commands.Cog):
             return
         self.seen_in_channel.add(key)
 
+        emoji = random.choice(SECURITY_EMOJIS)
         try:
-            await message.add_reaction("👀")
+            await message.add_reaction(emoji)
         except discord.HTTPException as e:
             await self.bot.log_error("ChannelWatch Reaction", e, message=message)
 

@@ -20,6 +20,7 @@ import personality
 load_dotenv()
 
 ERROR_LOG_CHANNEL_ID = int(os.environ["ERROR_LOG_CHANNEL_ID"])
+WATCH_CHANNEL_ID = int(os.environ["WATCH_CHANNEL_ID"])
 GUILD_ID = int(os.environ["GUILD_ID"])
 MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 5.0
@@ -213,7 +214,7 @@ class AgnosticBot(commands.Bot):
                     reply_text = reply_text[:1987] + "..."
 
                 await message.reply(reply_text, mention_author=False)
-                if emoji:
+                if emoji and message.channel.id == WATCH_CHANNEL_ID:
                     try:
                         await message.add_reaction(emoji)
                     except discord.HTTPException:
