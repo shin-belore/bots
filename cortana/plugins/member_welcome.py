@@ -9,12 +9,27 @@ import personality
 MEMBER_ROLE_ID = 1582568428932440233
 WELCOME_CHANNEL_ID = 1582568431272595581
 WELCOME_DEDUPE_SECONDS = 300.0
+WELCOME_DELAY_SECONDS = 120.0
 
 
 class MemberWelcomePlugin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.recent_welcomes: dict[int, float] = {}
+
+    async def _is_still_verified_member(self, guild: discord.Guild, user_id: int) -> discord.Member | None:
+        member = guild.get_member(user_id)
+        if member is None:
+            try:
+                member = await guild.fetch_member(user_id)
+            except discord.NotFound:
+                return None
+            except discord.HTTPException:
+                return None
+
+        if any(role.id == MEMBER_ROLE_ID for role in member.roles):
+            return member
+        return None
 
     @commands.Cog.listener()
     async def on_member_update(self, before: discord.Member, after: discord.Member):
@@ -32,6 +47,12 @@ class MemberWelcomePlugin(commands.Cog):
             return
         self.recent_welcomes[after.id] = now
 
+        await asyncio.sleep(WELCOME_DELAY_SECONDS)
+
+        member = await self._is_still_verified_member(after.guild, after.id)
+        if member is None:
+            return
+
         channel = self.bot.get_channel(WELCOME_CHANNEL_ID)
         if channel is None:
             try:
@@ -44,12 +65,12 @@ class MemberWelcomePlugin(commands.Cog):
             return
 
         prompt = personality.WELCOME_GREETING_PROMPT.format(
-            mention=after.mention,
-            display_name=after.display_name,
+            mention=member.mention,
+            display_name=member.display_name,
         )
 
         try:
-            text, emoji = await self.bot.generate_structured_reply(
+            text, _emoji = await self.bot.generate_structured_reply(
                 contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
                 system_instruction=personality.SYSTEM_PROMPT,
                 temperature=0.85,
@@ -59,13 +80,23 @@ class MemberWelcomePlugin(commands.Cog):
             if len(text) > 1990:
                 text = text[:1987] + "..."
 
-            await asyncio.sleep(2)
-            sent = await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[after]))
-            if emoji:
-                try:
-                    await sent.add_reaction(emoji)
-                except discord.HTTPException:
-                    pass
+            # Re-verify one last time right before typing/posting
+            member = await self._is_still_verified_member(after.guild, after.id)
+            if member is None:
+                return
+
+            if hasattr(self.bot, "human_pause"):
+                await self.bot.human_pause(
+                    channel,
+                    prompt,
+                    text,
+                    min_delay=2.0,
+                    max_delay=10.0,
+                    chars_per_second=32.0,
+                    show_typing=True,
+                )
+
+            await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[member]))
         except Exception as e:
             await self.bot.log_error("Welcome Greeting", e)
 
