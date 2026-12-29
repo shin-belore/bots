@@ -40,6 +40,7 @@ class AgnosticBot(commands.Bot):
 
         self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         self.chat_histories: dict[int, deque[types.Content]] = defaultdict(lambda: deque(maxlen=15))
+        self.ambient_histories: dict[int, deque[str]] = defaultdict(lambda: deque(maxlen=8))
         self.user_cooldowns: dict[int, float] = {}
 
     async def setup_hook(self):
@@ -109,6 +110,20 @@ class AgnosticBot(commands.Bot):
                 await asyncio.sleep(RETRY_DELAY_SECONDS)
                 return await self.generate_with_retry(contents, config, attempt=attempt + 1)
             raise
+
+    @staticmethod
+    def _format_ambient_line(message: discord.Message, bot_user: discord.ClientUser | None) -> str:
+        text = message.content or ""
+        if bot_user:
+            text = text.replace(f"<@{bot_user.id}>", "").replace(f"<@!{bot_user.id}>", "")
+        text = " ".join(text.split()).strip()
+        if not text and message.attachments:
+            text = f"[attachment: {message.attachments[0].filename}]"
+        elif not text and message.embeds:
+            text = "[embed]"
+        if not text:
+            return ""
+        return f"[{message.author.display_name}]: {text[:240]}"
 
     @staticmethod
     def parse_structured_response(raw_text: str | None, fallback_text: str = "") -> tuple[str, str]:
@@ -213,8 +228,13 @@ class AgnosticBot(commands.Bot):
         is_dm = isinstance(message.channel, discord.DMChannel)
         is_mentioned = (self.user in message.mentions) if self.user else False
         replied_to_me = False if (is_dm or is_mentioned) else await self.is_reply_to_bot(message)
+        channel_id = message.channel.id
 
         if not (is_dm or is_mentioned or replied_to_me):
+            if not message.content.startswith(str(self.command_prefix)):
+                line = self._format_ambient_line(message, self.user)
+                if line:
+                    self.ambient_histories[channel_id].append(line)
             await self.process_commands(message)
             return
 
@@ -237,9 +257,21 @@ class AgnosticBot(commands.Bot):
             )
         clean_text = clean_text.strip() or "Hey!"
 
-        channel_id = message.channel.id
+        ambient_lines = list(self.ambient_histories[channel_id])
+        self.ambient_histories[channel_id].clear()
+
+        if ambient_lines:
+            ambient_block = "\n".join(ambient_lines[-8:])
+            turn_text = (
+                f"[Recent overheard channel messages before you were addressed:]\n"
+                f"{ambient_block}\n\n"
+                f"[{message.author.display_name}]: {clean_text}"
+            )
+        else:
+            turn_text = f"[{message.author.display_name}]: {clean_text}"
+
         self.chat_histories[channel_id].append(
-            types.Content(role="user", parts=[types.Part.from_text(text=f"[{message.author.display_name}]: {clean_text}")])
+            types.Content(role="user", parts=[types.Part.from_text(text=turn_text)])
         )
 
         try:
@@ -247,9 +279,9 @@ class AgnosticBot(commands.Bot):
                 contents=list(self.chat_histories[channel_id]),
                 system_instruction=personality.SYSTEM_PROMPT,
                 temperature=0.8,
-                fallback_text="My brain is on my big butt right now, try asking that again!",
+                fallback_text="I drew a blank—try asking that again!",
             )
-            reply_text = reply_text or "I was busy masturbating, try asking that again!"
+            reply_text = reply_text or "I drew a blank—try asking that again!"
 
             self.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
@@ -279,7 +311,7 @@ class AgnosticBot(commands.Bot):
             await self.log_error("Gemini Generation", e, message=message)
             if self.chat_histories[channel_id]:
                 self.chat_histories[channel_id].pop()
-            await message.reply("Sorry, I'm pooping. Try again in a moment.")
+            await message.reply("My neural net hit a temporary snag. Try again in a moment.")
 
         await self.process_commands(message)
 
