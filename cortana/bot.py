@@ -163,6 +163,7 @@ class AgnosticBot(commands.Bot):
         print(f"{self.user} is online (ID: {self.user.id})", flush=True)
 
     async def human_pause(
+        self,
         channel: discord.abc.Messageable,
         prompt_text: str = "",
         *,
