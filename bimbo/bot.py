@@ -169,21 +169,23 @@ class AgnosticBot(commands.Bot):
         self,
         channel: discord.abc.Messageable,
         prompt_text: str = "",
+        reply_text: str = "",
         *,
-        min_delay: float = 1.0,
-        max_delay: float = 4.0,
+        min_delay: float = 1.5,
+        max_delay: float = 12.0,
+        chars_per_second: float = 42.0,
         show_typing: bool = True,
     ) -> None:
-        length_factor = min(len(prompt_text) / 120.0, 1.0)
-        base = min_delay + (max_delay - min_delay) * length_factor
-        delay = max(0.2, random.uniform(base * 0.75, base * 1.25))
+        prompt_factor = min(len(prompt_text) / 160.0, 1.0) * 1.2
+        reply_delay = len(reply_text) / max(chars_per_second, 1.0)
+        base = min(max(min_delay + prompt_factor + reply_delay, min_delay), max_delay)
+        delay = random.uniform(base * 0.8, base * 1.15)
 
         if show_typing and hasattr(channel, "typing"):
             async with channel.typing():
                 await asyncio.sleep(delay)
         else:
             await asyncio.sleep(delay)
-
     async def on_message(self, message: discord.Message):
         if message.author.bot:
             return
@@ -235,8 +237,10 @@ class AgnosticBot(commands.Bot):
                 await self.human_pause(
                     message.channel,
                     message.content,
-                    min_delay=1.2,
-                    max_delay=4.5,
+                    reply_text,
+                    min_delay=1.5,
+                    max_delay=12.0,
+                    chars_per_second=42.0,
                     show_typing=False,
                 )
                 await message.reply(reply_text, mention_author=False)
