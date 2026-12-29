@@ -259,13 +259,21 @@ class AgnosticBot(commands.Bot):
 
         ambient_lines = list(self.ambient_histories[channel_id])
         self.ambient_histories[channel_id].clear()
+        ambient_block = (
+            f"[Recent overheard channel messages before you were addressed:]\n"
+            + "\n".join(ambient_lines[-8:])
+            if ambient_lines
+            else ""
+        )
 
-        if ambient_lines:
-            ambient_block = "\n".join(ambient_lines[-8:])
+        mem_cog = self.get_cog("UserMemoryPlugin")
+        mem_block = mem_cog.format_context_block(message.author) if mem_cog else ""
+
+        prefix_parts = [p for p in (ambient_block, mem_block) if p]
+        if prefix_parts:
             turn_text = (
-                f"[Recent overheard channel messages before you were addressed:]\n"
-                f"{ambient_block}\n\n"
-                f"[{message.author.display_name}]: {clean_text}"
+                "\n\n".join(prefix_parts)
+                + f"\n\n[{message.author.display_name}]: {clean_text}"
             )
         else:
             turn_text = f"[{message.author.display_name}]: {clean_text}"
