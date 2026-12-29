@@ -90,10 +90,12 @@ class MemberWelcomePlugin(commands.Cog):
                     channel,
                     prompt,
                     text,
-                    min_delay=2.0,
-                    max_delay=10.0,
+                    min_read_delay=0.0,
+                    max_read_delay=0.0,
+                    min_type_delay=2.0,
+                    max_type_delay=9.0,
                     chars_per_second=32.0,
-                    show_typing=True,
+                    allow_mid_pauses=True,
                 )
 
             await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[member]))
