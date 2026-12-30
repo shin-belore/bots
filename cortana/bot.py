@@ -5,6 +5,11 @@ import time
 import random
 import asyncio
 import traceback
+
+import ipaddress
+import socket
+from urllib.parse import urljoin, urlparse
+
 from pathlib import Path
 from collections import defaultdict, deque
 
@@ -92,6 +97,98 @@ class AgnosticBot(commands.Bot):
         except discord.HTTPException:
             pass
 
+    @staticmethod
+    def _is_safe_public_url(url: str) -> bool:
+        try:
+            parsed = urlparse(url)
+        except ValueError:
+            return False
+
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+
+        host = parsed.hostname.strip("[]").lower()
+        if host in ("localhost",) or host.endswith((".local", ".internal", ".localhost")):
+            return False
+
+        try:
+            addr_info = socket.getaddrinfo(host, None)
+        except socket.gaierror:
+            return False
+
+        for item in addr_info:
+            ip_str = item[4][0]
+            try:
+                ip_obj = ipaddress.ip_address(ip_str)
+            except ValueError:
+                return False
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_multicast
+                or ip_obj.is_reserved
+                or ip_obj.is_unspecified
+            ):
+                return False
+
+        return True
+
+    async def _resolve_redirects(
+        self,
+        url: str,
+        max_hops: int = 5,
+        timeout_s: float = 6.0,
+    ) -> str:
+        cleaned = url.strip().rstrip(">.,)")
+        if not self._is_safe_public_url(cleaned):
+            return cleaned
+
+        try:
+            import aiohttp
+        except ImportError:
+            return cleaned
+
+        current = cleaned
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; CortanaBot/1.0)"}
+        timeout = aiohttp.ClientTimeout(total=timeout_s)
+
+        try:
+            async with aiohttp.ClientSession(headers=headers, timeout=timeout) as session:
+                for _ in range(max_hops):
+                    async with session.get(current, allow_redirects=False) as resp:
+                        if resp.status in (301, 302, 303, 307, 308):
+                            location = resp.headers.get("Location")
+                            if not location:
+                                break
+                            next_url = urljoin(current, location)
+                            if not self._is_safe_public_url(next_url):
+                                break
+                            current = next_url
+                            continue
+                        break
+        except Exception:
+            return cleaned
+
+        return current
+
+    async def _expand_urls_for_prompt(self, text: str, max_urls: int = 3) -> str:
+        matches = list(dict.fromkeys(URL_PATTERN.findall(text or "")))
+        if not matches:
+            return text
+
+        replacements: list[tuple[str, str]] = []
+        for raw_url in matches[:max_urls]:
+            cleaned_url = raw_url.rstrip(">.,)")
+            resolved_url = await self._resolve_redirects(cleaned_url, max_hops=5)
+            if resolved_url and resolved_url != cleaned_url:
+                replacements.append((cleaned_url, f"{cleaned_url} (resolved: {resolved_url})"))
+
+        expanded = text
+        for old, annotated in replacements:
+            expanded = expanded.replace(old, annotated)
+        return expanded
+    
     async def generate_with_retry(
         self,
         contents: list[types.Content],
@@ -312,6 +409,10 @@ class AgnosticBot(commands.Bot):
             )
         clean_text = clean_text.strip() or "Hey!"
 
+        # Keep raw URLs in clean_text for Discord/logging; expand safely for Gemini's prompt.
+        prompt_text = await self._expand_urls_for_prompt(clean_text, max_urls=3)
+        has_url = self._contains_url(prompt_text)
+
         ambient_lines = list(self.ambient_histories[channel_id])
         self.ambient_histories[channel_id].clear()
         ambient_block = (
@@ -328,17 +429,17 @@ class AgnosticBot(commands.Bot):
         if prefix_parts:
             turn_text = (
                 "\n\n".join(prefix_parts)
-                + f"\n\n[{message.author.display_name}]: {clean_text}"
+                + f"\n\n[{message.author.display_name}]: {prompt_text}"
             )
         else:
-            turn_text = f"[{message.author.display_name}]: {clean_text}"
+            turn_text = f"[{message.author.display_name}]: {prompt_text}"
 
         self.chat_histories[channel_id].append(
             types.Content(role="user", parts=[types.Part.from_text(text=turn_text)])
         )
 
         try:
-            if self._contains_url(clean_text):
+            if has_url:
                 reply_text, emoji = await self.generate_url_aware_reply(
                     contents=list(self.chat_histories[channel_id]),
                     system_instruction=personality.SYSTEM_PROMPT,
