@@ -112,20 +112,6 @@ class AgnosticBot(commands.Bot):
             raise
 
     @staticmethod
-    def _format_ambient_line(message: discord.Message, bot_user: discord.ClientUser | None) -> str:
-        text = message.content or ""
-        if bot_user:
-            text = text.replace(f"<@{bot_user.id}>", "").replace(f"<@!{bot_user.id}>", "")
-        text = " ".join(text.split()).strip()
-        if not text and message.attachments:
-            text = f"[attachment: {message.attachments[0].filename}]"
-        elif not text and message.embeds:
-            text = "[embed]"
-        if not text:
-            return ""
-        return f"[{message.author.display_name}]: {text[:240]}"
-
-    @staticmethod
     def parse_structured_response(raw_text: str | None, fallback_text: str = "") -> tuple[str, str]:
         raw = (raw_text or "").strip()
         if not raw:
@@ -173,6 +159,45 @@ class AgnosticBot(commands.Bot):
             return ref_msg.author.id == self.user.id
         except discord.HTTPException:
             return False
+
+    @staticmethod
+    def _format_ambient_line(message: discord.Message, bot_user: discord.ClientUser | None) -> str:
+        text = message.content or ""
+        if bot_user:
+            text = text.replace(f"<@{bot_user.id}>", "").replace(f"<@!{bot_user.id}>", "")
+        text = " ".join(text.split()).strip()
+        if not text and message.attachments:
+            text = f"[attachment: {message.attachments[0].filename}]"
+        elif not text and message.embeds:
+            text = "[embed]"
+        if not text:
+            return ""
+        return f"[{message.author.display_name}]: {text[:240]}"
+
+    @staticmethod
+    def _split_reply_chunks(text: str, max_chunks: int = 2, max_len: int = 1990) -> list[str]:
+        normalized = re.sub(r"\n{3,}", "\n\n", (text or "").strip())
+        if not normalized:
+            return []
+
+        parts = [p.strip() for p in normalized.split("\n\n") if p.strip()]
+        if len(parts) <= 1:
+            chunks = [normalized]
+        else:
+            chunks = [parts[0]]
+            rest = "\n\n".join(parts[1:]).strip()
+            if rest:
+                if len(chunks) + 1 <= max_chunks:
+                    chunks.append(rest)
+                else:
+                    chunks[-1] = f"{chunks[-1]}\n\n{rest}"
+
+        bounded: list[str] = []
+        for chunk in chunks[:max_chunks]:
+            if len(chunk) > max_len:
+                chunk = chunk[: max_len - 3] + "..."
+            bounded.append(chunk)
+        return bounded
 
     async def on_ready(self):
         print(f"{self.user} is online (ID: {self.user.id})", flush=True)
@@ -294,13 +319,15 @@ class AgnosticBot(commands.Bot):
             self.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
             )
-            if len(reply_text) > 1990:
-                reply_text = reply_text[:1987] + "..."
+
+            chunks = self._split_reply_chunks(reply_text, max_chunks=2, max_len=1990)
+            first_chunk = chunks[0] if chunks else reply_text[:1990]
+            second_chunk = chunks[1] if len(chunks) > 1 else ""
 
             await self.human_pause(
                 message.channel,
                 clean_text,
-                reply_text,
+                first_chunk,
                 min_read_delay=1.5,
                 max_read_delay=5.0,
                 min_type_delay=1.2,
@@ -309,12 +336,23 @@ class AgnosticBot(commands.Bot):
                 allow_mid_pauses=True,
             )
 
-            sent = await message.reply(reply_text, mention_author=False)
+            sent = await message.reply(first_chunk, mention_author=False)
             if emoji:
                 try:
                     await message.add_reaction(emoji)
                 except discord.HTTPException:
                     pass
+
+            if second_chunk:
+                if hasattr(message.channel, "typing"):
+                    async with message.channel.typing():
+                        await asyncio.sleep(random.uniform(1.0, 2.0))
+                else:
+                    await asyncio.sleep(random.uniform(1.0, 2.0))
+                await message.channel.send(
+                    second_chunk,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
         except Exception as e:
             await self.log_error("Gemini Generation", e, message=message)
             if self.chat_histories[channel_id]:
