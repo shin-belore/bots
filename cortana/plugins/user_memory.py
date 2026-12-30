@@ -128,6 +128,18 @@ class UserMemoryPlugin(commands.Cog):
                 result.append(fact)
         return result[:3]
 
+    async def _is_reply_to_bot(self, message: discord.Message) -> bool:
+        bot_user = self.bot.user
+        if not bot_user or not message.reference or not message.reference.message_id:
+            return False
+        if isinstance(message.reference.resolved, discord.Message):
+            return message.reference.resolved.author.id == bot_user.id
+        try:
+            ref_msg = await message.channel.fetch_message(message.reference.message_id)
+            return ref_msg.author.id == bot_user.id
+        except discord.HTTPException:
+            return False
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot:
@@ -137,7 +149,8 @@ class UserMemoryPlugin(commands.Cog):
 
         is_dm = isinstance(message.channel, discord.DMChannel)
         is_mentioned = (self.bot.user in message.mentions) if self.bot.user else False
-        if not (is_dm or is_mentioned):
+        replied_to_me = False if (is_dm or is_mentioned) else await self._is_reply_to_bot(message)
+        if not (is_dm or is_mentioned or replied_to_me):
             return
 
         clean = message.content
