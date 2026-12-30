@@ -25,6 +25,7 @@ MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 5.0
 COOLDOWN_SECONDS = 5.0
 
+URL_PATTERN = re.compile(r"https?://\S+", re.IGNORECASE)
 
 class StructuredReactionResponse(BaseModel):
     reaction: str
@@ -199,6 +200,35 @@ class AgnosticBot(commands.Bot):
             bounded.append(chunk)
         return bounded
 
+    @staticmethod
+    def _contains_url(text: str) -> bool:
+        return bool(URL_PATTERN.search(text or ""))
+
+    async def generate_url_aware_reply(
+        self,
+        contents: list[types.Content],
+        system_instruction: str = personality.SYSTEM_PROMPT,
+        temperature: float = 0.7,
+        fallback_text: str = "I couldn't pull a summary from that link.",
+    ) -> tuple[str, str]:
+        summary_hint = (
+            f"{system_instruction}\n\n"
+            "When URLs are present, summarize the key facts concisely in plain Discord text "
+            "(short bullets or 1-2 short paragraphs, no JSON required). "
+            "If a URL cannot be accessed or is behind a paywall/redirect, say so plainly."
+        )
+        response = await self.generate_with_retry(
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=summary_hint,
+                temperature=temperature,
+                tools=[types.Tool(url_context=types.UrlContext())],
+            ),
+        )
+        if not response.text:
+            raise ValueError("Empty response from Gemini URL Context.")
+        return self.parse_structured_response(response.text, fallback_text=fallback_text)
+
     async def on_ready(self):
         print(f"{self.user} is online (ID: {self.user.id})", flush=True)
 
@@ -308,12 +338,20 @@ class AgnosticBot(commands.Bot):
         )
 
         try:
-            reply_text, emoji = await self.generate_structured_reply(
-                contents=list(self.chat_histories[channel_id]),
-                system_instruction=personality.SYSTEM_PROMPT,
-                temperature=0.8,
-                fallback_text="I drew a blank—try asking that again!",
-            )
+            if self._contains_url(clean_text):
+                reply_text, emoji = await self.generate_url_aware_reply(
+                    contents=list(self.chat_histories[channel_id]),
+                    system_instruction=personality.SYSTEM_PROMPT,
+                    temperature=0.7,
+                    fallback_text="I couldn't pull a summary from that link.",
+                )
+            else:
+                reply_text, emoji = await self.generate_structured_reply(
+                    contents=list(self.chat_histories[channel_id]),
+                    system_instruction=personality.SYSTEM_PROMPT,
+                    temperature=0.8,
+                    fallback_text="I drew a blank—try asking that again!",
+                )
             reply_text = reply_text or "I drew a blank—try asking that again!"
 
             self.chat_histories[channel_id].append(
