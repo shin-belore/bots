@@ -454,6 +454,9 @@ class AgnosticBot(commands.Bot):
         mem_cog = self.get_cog("UserMemoryPlugin")
         mem_block = mem_cog.format_context_block(message.author) if mem_cog else ""
 
+        briefing_cog = self.get_cog("WorldBriefingPlugin")
+        briefing_block = briefing_cog.format_context_block() if briefing_cog else ""
+
         now_local = datetime.now().astimezone().strftime("%A, %b %d, %Y at %I:%M %p %Z")
         where = "Direct Message" if is_dm else f"#{message.channel.name}"
         identity_note = (
@@ -463,8 +466,8 @@ class AgnosticBot(commands.Bot):
         )
         state_block = f"[Live context: {now_local} | Location: {where} | {identity_note}]"
 
-        prefix_parts = [p for p in (state_block, ambient_block, mem_block) if p]
-        
+        prefix_parts = [p for p in (state_block, briefing_block, ambient_block, mem_block) if p]
+
         if prefix_parts:
             turn_text = (
                 "\n\n".join(prefix_parts)
