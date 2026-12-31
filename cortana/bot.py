@@ -412,23 +412,21 @@ class AgnosticBot(commands.Bot):
         )
 
         if not is_owner:
-            # Optional role gate (inactive while ALLOWED_ROLE_IDS is empty)
             if ALLOWED_ROLE_IDS and isinstance(message.author, discord.Member):
                 member_roles = {r.id for r in message.author.roles}
                 if not (member_roles & ALLOWED_ROLE_IDS):
                     return
 
-            # Per-member daily free-tier cap (resets UTC daily)
             day_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             count_key = (message.author.id, day_key)
             if self.daily_counts[count_key] >= NON_OWNER_DAILY_LIMIT:
                 return
             self.daily_counts[count_key] += 1
 
-        now = time.time()
-        if now - self.user_cooldowns.get(message.author.id, 0) < COOLDOWN_SECONDS:
-            return
-        self.user_cooldowns[message.author.id] = now
+            now = time.time()
+            if now - self.user_cooldowns.get(message.author.id, 0) < COOLDOWN_SECONDS:
+                return
+            self.user_cooldowns[message.author.id] = now
 
         clean_text = message.content
         if self.user:
@@ -466,7 +464,16 @@ class AgnosticBot(commands.Bot):
         )
         state_block = f"[Live context: {now_local} | Location: {where} | {identity_note}]"
 
-        prefix_parts = [p for p in (state_block, briefing_block, ambient_block, mem_block) if p]
+        server_mem = self.get_cog("ServerMemoryPlugin")
+        if server_mem:
+            await server_mem.hydrate_channel_history(channel_id)
+
+        guild_id = message.guild.id if message.guild else None
+        server_block = server_mem.format_context_block(guild_id) if server_mem else ""
+
+        prefix_parts = [
+            p for p in (state_block, server_block, briefing_block, ambient_block, mem_block) if p
+        ]
 
         if prefix_parts:
             turn_text = (
@@ -497,50 +504,17 @@ class AgnosticBot(commands.Bot):
                 )
             reply_text = reply_text or "I drew a blank—try asking that again!"
 
+            if server_mem:
+                await server_mem.save_turn(channel_id, "user", f"[{message.author.display_name}]: {prompt_text}")
+                await server_mem.save_turn(channel_id, "model", reply_text)
+
             self.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
             )
 
             chunks = self._split_reply_chunks(reply_text, max_chunks=2, max_len=1990)
             first_chunk = chunks[0] if chunks else reply_text[:1990]
-            second_chunk = chunks[1] if len(chunks) > 1 else ""
-
-            await self.human_pause(
-                message.channel,
-                clean_text,
-                first_chunk,
-                min_read_delay=1.5,
-                max_read_delay=5.0,
-                min_type_delay=1.2,
-                max_type_delay=14.0,
-                chars_per_second=28.0,
-                allow_mid_pauses=True,
-            )
-
-            sent = await message.reply(first_chunk, mention_author=False)
-            if emoji:
-                try:
-                    await message.add_reaction(emoji)
-                except discord.HTTPException:
-                    pass
-
-            if second_chunk:
-                if hasattr(message.channel, "typing"):
-                    async with message.channel.typing():
-                        await asyncio.sleep(random.uniform(1.0, 2.0))
-                else:
-                    await asyncio.sleep(random.uniform(1.0, 2.0))
-                await message.channel.send(
-                    second_chunk,
-                    allowed_mentions=discord.AllowedMentions.none(),
-                )
-        except Exception as e:
-            await self.log_error("Gemini Generation", e, message=message)
-            if self.chat_histories[channel_id]:
-                self.chat_histories[channel_id].pop()
-            await message.reply("My neural net hit a temporary snag. Try again in a moment.")
-
-        await self.process_commands(message)
+            second_chunk = chunks[1] if len(
 
 
 if __name__ == "__main__":

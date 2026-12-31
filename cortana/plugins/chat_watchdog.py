@@ -79,6 +79,7 @@ class ChatWatchdogPlugin(commands.Cog):
                     allow_mid_pauses=True,
                 )
             await channel.send(text, allowed_mentions=discord.AllowedMentions.none())
+            if (sm := self.bot.get_cog("ServerMemoryPlugin")): await sm.log_bot_action(f"Welcomed {member.display_name} in #{channel.name}", guild_id=after.guild.id, channel_id=channel.id)
             if emoji:
                 try:
                     await orig.add_reaction(emoji)

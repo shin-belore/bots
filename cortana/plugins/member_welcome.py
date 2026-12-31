@@ -99,6 +99,7 @@ class MemberWelcomePlugin(commands.Cog):
                 )
 
             await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[member]))
+            if (sm := self.bot.get_cog("ServerMemoryPlugin")): await sm.log_bot_action(f"Welcomed {member.display_name} in #{channel.name}", guild_id=after.guild.id, channel_id=channel.id)
         except Exception as e:
             await self.bot.log_error("Welcome Greeting", e)
 
