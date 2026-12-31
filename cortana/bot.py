@@ -23,6 +23,15 @@ from pydantic import BaseModel
 
 import personality
 
+from datetime import datetime, timezone
+
+NON_OWNER_DAILY_LIMIT = int(os.getenv("NON_OWNER_DAILY_LIMIT", "25"))
+ALLOWED_ROLE_IDS = {
+    int(r.strip())
+    for r in os.getenv("ALLOWED_ROLE_IDS", "").split(",")
+    if r.strip().isdigit()
+}
+
 load_dotenv()
 
 ERROR_LOG_CHANNEL_ID = int(os.getenv("ERROR_LOG_CHANNEL_ID"))
@@ -48,6 +57,7 @@ class AgnosticBot(commands.Bot):
         self.chat_histories: dict[int, deque[types.Content]] = defaultdict(lambda: deque(maxlen=15))
         self.ambient_histories: dict[int, deque[str]] = defaultdict(lambda: deque(maxlen=8))
         self.user_cooldowns: dict[int, float] = {}
+        self.daily_counts: dict[tuple[int, str], int] = defaultdict(int)
 
     async def setup_hook(self):
         """Auto-loads all plugin modules in the ./plugins directory on startup."""
@@ -396,6 +406,25 @@ class AgnosticBot(commands.Bot):
             except discord.HTTPException:
                 pass
 
+        is_owner = (
+            personality.OWNER_USER_ID is not None
+            and message.author.id == personality.OWNER_USER_ID
+        )
+
+        if not is_owner:
+            # Optional role gate (inactive while ALLOWED_ROLE_IDS is empty)
+            if ALLOWED_ROLE_IDS and isinstance(message.author, discord.Member):
+                member_roles = {r.id for r in message.author.roles}
+                if not (member_roles & ALLOWED_ROLE_IDS):
+                    return
+
+            # Per-member daily free-tier cap (resets UTC daily)
+            day_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            count_key = (message.author.id, day_key)
+            if self.daily_counts[count_key] >= NON_OWNER_DAILY_LIMIT:
+                return
+            self.daily_counts[count_key] += 1
+
         now = time.time()
         if now - self.user_cooldowns.get(message.author.id, 0) < COOLDOWN_SECONDS:
             return
@@ -425,7 +454,17 @@ class AgnosticBot(commands.Bot):
         mem_cog = self.get_cog("UserMemoryPlugin")
         mem_block = mem_cog.format_context_block(message.author) if mem_cog else ""
 
-        prefix_parts = [p for p in (ambient_block, mem_block) if p]
+        now_local = datetime.now().astimezone().strftime("%A, %b %d, %Y at %I:%M %p %Z")
+        where = "Direct Message" if is_dm else f"#{message.channel.name}"
+        identity_note = (
+            "Speaker is the Server Owner (shin'belore)."
+            if is_owner
+            else f"Speaker is server member {message.author.display_name}."
+        )
+        state_block = f"[Live context: {now_local} | Location: {where} | {identity_note}]"
+
+        prefix_parts = [p for p in (state_block, ambient_block, mem_block) if p]
+        
         if prefix_parts:
             turn_text = (
                 "\n\n".join(prefix_parts)
