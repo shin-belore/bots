@@ -29,6 +29,14 @@ class BufferedVoiceSink(voice_recv.AudioSink):
         self._flusher_task: asyncio.Task | None = None
         super().__init__()
 
+    def cleanup(self) -> None:
+        task = getattr(self, "_flusher_task", None)
+        if task and not task.done():
+            self.cog.bot.loop.call_soon_threadsafe(task.cancel)
+        self._buffers.clear()
+        self._last_seen.clear()
+        self._users.clear()
+
     def attach_guild(self, guild_id: int) -> None:
         self._guild_id = guild_id
         if self._flusher_task is None or self._flusher_task.done():
