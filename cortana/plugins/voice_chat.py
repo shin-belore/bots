@@ -9,7 +9,7 @@ import aiohttp
 import discord
 import edge_tts
 from discord.ext import commands
-from discord_ext_voice_recv import VoiceRecvClient, WaveSink
+from discord.ext import voice_recv
 from google.genai import types
 
 VOICE_NAME = os.getenv("CORTANA_TTS_VOICE", "en-US-JennyNeural")
