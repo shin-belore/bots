@@ -20,7 +20,19 @@ import personality
 
 load_dotenv()
 
-ERROR_LOG_CHANNEL_ID = int(os.getenv("ERROR_LOG_CHANNEL_ID"))
+
+def _parse_error_log_channel_id() -> int | None:
+    raw = (os.getenv("ERROR_LOG_CHANNEL_ID") or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"[Warning] Invalid ERROR_LOG_CHANNEL_ID={raw!r}; Discord error logging disabled.", flush=True)
+        return None
+
+
+ERROR_LOG_CHANNEL_ID = _parse_error_log_channel_id()
 MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 5.0
 COOLDOWN_SECONDS = 5.0
@@ -110,7 +122,7 @@ class AgnosticBot(commands.Bot):
             )
         except genai_errors.APIError as e:
             is_transient = getattr(e, "code", None) in (429, 503) or "UNAVAILABLE" in str(e)
-            if is_transient and attempt <= MAX_RETRIES:
+            if is_transient and attempt < MAX_RETRIES:
                 await asyncio.sleep(RETRY_DELAY_SECONDS)
                 return await self.generate_with_retry(contents, config, attempt=attempt + 1)
             raise
@@ -192,11 +204,8 @@ class AgnosticBot(commands.Bot):
             remaining = total_type_time
 
             for i in range(bursts):
-                if i == bursts - 1:
-                    chunk = remaining
-                else:
-                    chunk = remaining * random.uniform(0.35, 0.55)
-                    remaining -= chunk
+                chunk = remaining if i == bursts - 1 else remaining * random.uniform(0.35, 0.55)
+                remaining -= chunk
 
                 async with channel.typing():
                     await asyncio.sleep(chunk)
@@ -208,6 +217,10 @@ class AgnosticBot(commands.Bot):
                 await asyncio.sleep(total_type_time)
         else:
             await asyncio.sleep(total_type_time)
+
+    async def on_message(self, message: discord.Message):
+        if message.author.bot:
+            return
 
         is_dm = isinstance(message.channel, discord.DMChannel)
         is_mentioned = (self.user in message.mentions) if self.user else False
@@ -235,7 +248,10 @@ class AgnosticBot(commands.Bot):
 
         channel_id = message.channel.id
         self.chat_histories[channel_id].append(
-            types.Content(role="user", parts=[types.Part.from_text(text=f"[{message.author.display_name}]: {clean_text}")])
+            types.Content(
+                role="user",
+                parts=[types.Part.from_text(text=f"[{message.author.display_name}]: {clean_text}")],
+            )
         )
 
         try:
@@ -247,11 +263,12 @@ class AgnosticBot(commands.Bot):
             )
             reply_text = reply_text or "I was busy masturbating, try asking that again!"
 
+            if len(reply_text) > 1990:
+                reply_text = reply_text[:1987] + "..."
+
             self.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
             )
-            if len(reply_text) > 1990:
-                reply_text = reply_text[:1987] + "..."
 
             await self.human_pause(
                 message.channel,
@@ -265,7 +282,7 @@ class AgnosticBot(commands.Bot):
                 allow_mid_pauses=True,
             )
 
-            sent = await message.reply(reply_text, mention_author=False)
+            await message.reply(reply_text, mention_author=False)
             if emoji:
                 try:
                     await message.add_reaction(emoji)
@@ -275,9 +292,13 @@ class AgnosticBot(commands.Bot):
             await self.log_error("Gemini Generation", e, message=message)
             if self.chat_histories[channel_id]:
                 self.chat_histories[channel_id].pop()
-            await message.reply("Sorry, I'm pooping. Try again in a moment.")
+            try:
+                await message.reply("Sorry, I'm pooping. Try again in a moment.", mention_author=False)
+            except discord.HTTPException:
+                pass
 
         await self.process_commands(message)
+
 
 if __name__ == "__main__":
     bot = AgnosticBot()
