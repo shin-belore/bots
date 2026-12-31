@@ -21,6 +21,8 @@ from google.genai import types
 from google.genai import errors as genai_errors
 from pydantic import BaseModel
 
+load_dotenv()
+
 import personality
 
 from datetime import datetime, timezone
@@ -31,8 +33,6 @@ ALLOWED_ROLE_IDS = {
     for r in os.getenv("ALLOWED_ROLE_IDS", "").split(",")
     if r.strip().isdigit()
 }
-
-load_dotenv()
 
 ERROR_LOG_CHANNEL_ID = int(os.getenv("ERROR_LOG_CHANNEL_ID"))
 MAX_RETRIES = 3
