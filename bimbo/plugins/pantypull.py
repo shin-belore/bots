@@ -1,6 +1,7 @@
 import asyncio
 import os
 import random
+import time
 
 import discord
 from discord import app_commands
@@ -14,11 +15,45 @@ PANTYPULL_TAGS = ["panty peel", "upskirt"]
 MIN_VIDEO_BYTES = 10_000
 MIN_IMAGE_BYTES = 1_024
 
+RATE_LIMIT_MAX_USES = int(os.getenv("PANTYPULL_RATE_LIMIT_MAX_USES", "3"))
+RATE_LIMIT_WINDOW_SECONDS = float(os.getenv("PANTYPULL_RATE_LIMIT_WINDOW_SECONDS", "60.0"))
+
+
+def _parse_int_env(name: str) -> int | None:
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _parse_int_set_env(name: str) -> set[int]:
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return set()
+    ids: set[int] = set()
+    for part in raw.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        try:
+            ids.add(int(token))
+        except ValueError:
+            continue
+    return ids
+
+
+OWNER_USER_ID = _parse_int_env("OWNER_USER_ID")
+ALLOWED_ROLE_IDS = _parse_int_set_env("ALLOWED_ROLE_IDS")
+
 
 class PantypullPlugin(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.rg_api: API | None = None
+        self.user_hits: dict[int, list[float]] = {}
 
     async def cog_load(self):
         self.rg_api = API()
@@ -27,6 +62,27 @@ class PantypullPlugin(commands.Cog):
     async def cog_unload(self):
         if self.rg_api:
             await self.rg_api.close()
+
+    def _is_exempt(self, interaction: discord.Interaction) -> bool:
+        if OWNER_USER_ID is not None and interaction.user.id == OWNER_USER_ID:
+            return True
+        if ALLOWED_ROLE_IDS and isinstance(interaction.user, discord.Member):
+            user_role_ids = {role.id for role in interaction.user.roles}
+            if user_role_ids & ALLOWED_ROLE_IDS:
+                return True
+        return False
+
+    def _check_rate_limit(self, user_id: int) -> float | None:
+        now = time.monotonic()
+        cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+        recent = [ts for ts in self.user_hits.get(user_id, []) if ts > cutoff]
+        if len(recent) >= RATE_LIMIT_MAX_USES:
+            retry_after = max(0.1, recent[0] + RATE_LIMIT_WINDOW_SECONDS - now)
+            self.user_hits[user_id] = recent
+            return retry_after
+        recent.append(now)
+        self.user_hits[user_id] = recent
+        return None
 
     @app_commands.command(name="pantypull", description="Fetch a random RedGIFs clip or image")
     @app_commands.describe(
@@ -45,6 +101,15 @@ class PantypullPlugin(commands.Cog):
         media_type: app_commands.Choice[str] | None = None,
         tag: str | None = None,
     ):
+        if not self._is_exempt(interaction):
+            retry_after = self._check_rate_limit(interaction.user.id)
+            if retry_after is not None:
+                await interaction.response.send_message(
+                    f"Slow down a bit—try `/pantypull` again in **{retry_after:.1f}s**.",
+                    ephemeral=True,
+                )
+                return
+
         await interaction.response.defer(thinking=True)
         assert self.rg_api is not None
 
