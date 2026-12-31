@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-if ! command -v ffmpeg >/dev/null 2>&1 || ! ldconfig -p 2>/dev/null | grep -q libopus; then
+if ! command -v ffmpeg >/dev/null 2>&1; then
 	echo "Installing system audio dependencies (ffmpeg, libopus0)..."
 	apt-get update && apt-get install -y ffmpeg libopus0
 fi
