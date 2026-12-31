@@ -32,6 +32,74 @@ class ServerMemoryPlugin(commands.Cog):
         self._lock = asyncio.Lock()
         self._init_db_sync()
 
+    PREF_CUES = (
+        "i love ", "i hate ", "my favorite ", "i'm into ", "im into ", "i like "
+        "i prefer ", "i dislike ", "i don't like ", "i dont like ", "i cant stand ",
+    )
+
+    def _save_user_fact_sync(self, user_id: int, fact: str) -> None:
+        cleaned = " ".join(fact.lower().split()).strip(" .!?,")
+        if not cleaned or len(cleaned) > 200:
+            return
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_profiles (user_id, fact, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id, fact) DO UPDATE SET updated_at = excluded.updated_at
+                """,
+                (user_id, cleaned, now_iso),
+            )
+            conn.execute(
+                """
+                DELETE FROM user_profiles
+                WHERE user_id = ?
+                  AND id NOT IN (
+                      SELECT id FROM user_profiles
+                      WHERE user_id = ?
+                      ORDER BY id DESC
+                      LIMIT 25
+                  )
+                """,
+                (user_id, user_id),
+            )
+
+    async def capture_preferences_from_message(self, user_id: int, text: str) -> None:
+        lowered = f" {text.lower()} "
+        if not any(cue in lowered for cue in self.PREF_CUES):
+            return
+        # Store the concise clause containing the preference cue
+        for raw_part in text.replace("\n", ". ").split("."):
+            part = raw_part.strip()
+            if part and any(cue in f" {part.lower()} " for cue in self.PREF_CUES):
+                async with self._lock:
+                    await asyncio.to_thread(self._save_user_fact_sync, user_id, part)
+                break
+
+    def format_user_profile(self, user_id: int) -> str:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT fact FROM user_profiles
+                WHERE user_id = ?
+                ORDER BY id DESC
+                LIMIT 12
+                """,
+                (user_id,),
+            ).fetchall()
+        if not rows:
+            return ""
+        bullets = "\n".join(f"- {r['fact']}" for r in reversed(rows))
+        return f"[Saved preferences for this speaker:]\n{bullets}"
+
+    @commands.command(name="remember")
+    async def remember_fact(self, ctx: commands.Context, *, fact: str):
+        """Save a personal preference or note to SQLite."""
+        async with self._lock:
+            await asyncio.to_thread(self._save_user_fact_sync, ctx.author.id, fact)
+        await ctx.reply("Got it—saved that to your profile.", mention_author=False)
+
     def _connect(self) -> sqlite3.Connection:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(DB_PATH)
@@ -77,6 +145,16 @@ class ServerMemoryPlugin(commands.Cog):
                     summary TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS user_profiles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    fact TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(user_id, fact)
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_profiles_user
+                    ON user_profiles(user_id, id DESC);
                 """
             )
 

@@ -470,9 +470,10 @@ class AgnosticBot(commands.Bot):
 
         guild_id = message.guild.id if message.guild else None
         server_block = server_mem.format_context_block(guild_id) if server_mem else ""
+        profile_block = server_mem.format_user_profile(message.author.id) if server_mem else ""
 
         prefix_parts = [
-            p for p in (state_block, server_block, briefing_block, ambient_block, mem_block) if p
+            p for p in (state_block, server_block, briefing_block, ambient_block, mem_block, profile_block) if p
         ]
 
         if prefix_parts:
@@ -507,6 +508,7 @@ class AgnosticBot(commands.Bot):
             if server_mem:
                 await server_mem.save_turn(channel_id, "user", f"[{message.author.display_name}]: {prompt_text}")
                 await server_mem.save_turn(channel_id, "model", reply_text)
+                await server_mem.capture_preferences_from_message(message.author.id, clean_text)
 
             self.chat_histories[channel_id].append(
                 types.Content(role="model", parts=[types.Part.from_text(text=reply_text)])
