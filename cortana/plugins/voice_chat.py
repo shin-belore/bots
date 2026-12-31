@@ -95,7 +95,7 @@ class VoiceChatPlugin(commands.Cog):
         )
         return (resp.text or "").strip()
 
-    async def _speak_reply(self, vc: VoiceRecvClient, text: str) -> None:
+    async def _speak_reply(self, vc: voice_recv.VoiceRecvClient, text: str) -> None:
         if not vc or not vc.is_connected():
             return
         with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
