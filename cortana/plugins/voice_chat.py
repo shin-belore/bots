@@ -17,6 +17,86 @@ VOICE_RATE = os.getenv("CORTANA_TTS_RATE", "+0%")
 VOICE_PITCH = os.getenv("CORTANA_TTS_PITCH", "-2Hz")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 
+class BufferedVoiceSink(voice_recv.AudioSink):
+    def __init__(self, cog: "VoiceChatPlugin", silence_sec: float = 1.0, max_sec: float = 12.0):
+        super().__init__(filter=None)
+        self.cog = cog
+        self.silence_sec = silence_sec
+        self.max_bytes = int(48000 * 2 * 2 * max_sec)  # 48kHz stereo 16-bit PCM
+        self._buffers: dict[int, bytearray] = {}
+        self._last_seen: dict[int, float] = {}
+        self._users: dict[int, discord.User | discord.Member] = {}
+        self._guild_id: int | None = None
+        self._flusher_task: asyncio.Task | None = None
+
+    def attach_guild(self, guild_id: int) -> None:
+        self._guild_id = guild_id
+        if self._flusher_task is None or self._flusher_task.done():
+            self._flusher_task = asyncio.run_coroutine_threadsafe(
+                self._flush_loop(),
+                self.cog.bot.loop,
+            ).result() if False else None
+            self._flusher_task = self.cog.bot.loop.create_task(self._flush_loop())
+
+    def wants_opus(self) -> bool:
+        return False  # receive decoded PCM from voice_recv
+
+    def write(self, user, data: voice_recv.VoiceData) -> None:
+        if not user or getattr(user, "bot", False):
+            return
+        pcm = getattr(data, "pcm", None)
+        if not pcm:
+            return
+        uid = user.id
+        now = asyncio.get_event_loop().time() if False else __import__("time").monotonic()
+        buf = self._buffers.setdefault(uid, bytearray())
+        buf.extend(pcm)
+        self._last_seen[uid] = now
+        self._users[uid] = user
+
+        if len(buf) >= self.max_bytes:
+            self._emit_user_wav(uid)
+
+    def _emit_user_wav(self, uid: int) -> None:
+        buf = self._buffers.pop(uid, None)
+        self._last_seen.pop(uid, None)
+        user = self._users.pop(uid, None)
+        if not buf or not user or len(buf) < 16000:
+            return
+        guild = self.cog.bot.get_guild(self._guild_id) if self._guild_id else getattr(user, "guild", None)
+        if not guild:
+            return
+
+        wav_io = io.BytesIO()
+        with wave.open(wav_io, "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(48000)
+            wf.writeframes(bytes(buf))
+        wav_bytes = wav_io.getvalue()
+        self.cog.dispatch_utterance(guild, user, wav_bytes)
+
+    async def _flush_loop(self) -> None:
+        time_mod = __import__("time")
+        try:
+            while True:
+                await asyncio.sleep(0.25)
+                now = time_mod.monotonic()
+                due = [
+                    uid for uid, last in list(self._last_seen.items())
+                    if (now - last) >= self.silence_sec
+                ]
+                for uid in due:
+                    self._emit_user_wav(uid)
+        except asyncio.CancelledError:
+            pass
+
+    def cleanup(self) -> None:
+        if self._flusher_task and not self._flusher_task.done():
+            self.cog.bot.loop.call_soon_threadsafe(self._flusher_task.cancel)
+        self._buffers.clear()
+        self._last_seen.clear()
+        self._users.clear()
 
 class VoiceChatPlugin(commands.Cog):
     def __init__(self, bot):
@@ -37,7 +117,8 @@ class VoiceChatPlugin(commands.Cog):
         else:
             vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
 
-        sink = voice_recv.WaveSink(self._on_audio_chunk)
+        sink = BufferedVoiceSink(self)
+        sink.attach_guild(ctx.guild.id)
         vc.listen(sink)
         await ctx.reply(f"Connected to **{channel.name}**—speak when ready.", mention_author=False)
 
@@ -48,14 +129,8 @@ class VoiceChatPlugin(commands.Cog):
             await ctx.guild.voice_client.disconnect(force=True)
             await ctx.reply("Disconnected from voice.", mention_author=False)
 
-    def _on_audio_chunk(self, user: discord.User | discord.Member | None, data):
-        if not user or user.bot:
-            return
-        guild = getattr(user, "guild", None)
-        if not guild or guild.id in self._busy_guilds:
-            return
-        wav_bytes = getattr(data, "wav_bytes", None)
-        if not wav_bytes or len(wav_bytes) < 8000:
+    def dispatch_utterance(self, guild: discord.Guild, user: discord.Member, wav_bytes: bytes) -> None:
+        if guild.id in self._busy_guilds:
             return
         self._busy_guilds.add(guild.id)
         asyncio.run_coroutine_threadsafe(
