@@ -111,6 +111,15 @@ class VoiceChatPlugin(commands.Cog):
         self.bot = bot
         self._busy_guilds: set[int] = set()
 
+    @commands.command(name="say")
+    async def say_text(self, ctx: commands.Context, *, text: str):
+        """Speak text in the current voice channel using edge-tts."""
+        vc = ctx.guild.voice_client if ctx.guild else None
+        if not vc or not isinstance(vc, voice_recv.VoiceRecvClient):
+            await ctx.reply("Run `!join` first.", mention_author=False)
+            return
+        await self._speak_reply(vc, text)
+
     @commands.command(name="join")
     async def join_voice(self, ctx: commands.Context):
         """Join the caller's voice channel and start listening."""
