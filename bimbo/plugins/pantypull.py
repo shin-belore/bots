@@ -108,3 +108,31 @@ class PantypullPlugin(commands.Cog):
         except Exception as e:
             if hasattr(self.bot, "log_error"):
                 await self.bot.log_error("pantypull", e)
+            await interaction.followup.send("Hit a snag pulling that—try again in a sec.")
+        finally:
+            for path in {raw_file, final_file}:
+                if path and os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+
+    @pantypull.autocomplete("tag")
+    async def pantypull_tag_autocomplete(
+        self,
+        interaction: discord.Interaction,
+        current: str,
+    ) -> list[app_commands.Choice[str]]:
+        needle = current.strip().lower()
+        suggestions = list(dict.fromkeys(PANTYPULL_TAGS + ["ahegao", "girlcock"]))
+        if needle:
+            matches = [t for t in suggestions if needle in t.lower()]
+            if needle not in [t.lower() for t in matches]:
+                matches.insert(0, current.strip())
+        else:
+            matches = suggestions
+        return [app_commands.Choice(name=t, value=t) for t in matches[:25]]
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(PantypullPlugin(bot))
