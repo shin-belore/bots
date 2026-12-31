@@ -37,7 +37,7 @@ class VoiceChatPlugin(commands.Cog):
         else:
             vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
 
-        sink = WaveSink(self._on_audio_chunk)
+        sink = voice_recv.WaveSink(self._on_audio_chunk)
         vc.listen(sink)
         await ctx.reply(f"Connected to **{channel.name}**—speak when ready.", mention_author=False)
 
@@ -172,7 +172,7 @@ class VoiceChatPlugin(commands.Cog):
                 await server_mem.save_turn(vc_channel_id, "model", reply)
 
             vc = guild.voice_client
-            if isinstance(vc, VoiceRecvClient):
+            if isinstance(vc, voice_recv.VoiceRecvClient):
                 await self._speak_reply(vc, reply)
         except Exception as e:
             await self.bot.log_error("Voice Chat Pipeline", e)
