@@ -449,6 +449,10 @@ class AgnosticBot(commands.Bot):
             else ""
         )
 
+        voice_chat = self.get_cog("VoiceChatPlugin")
+        if voice_chat:
+            print(f"[Plugin Loaded] {voice_chat}", flush=True)
+
         mem_cog = self.get_cog("UserMemoryPlugin")
         mem_block = mem_cog.format_context_block(message.author) if mem_cog else ""
 
