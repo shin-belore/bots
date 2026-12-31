@@ -514,7 +514,44 @@ class AgnosticBot(commands.Bot):
 
             chunks = self._split_reply_chunks(reply_text, max_chunks=2, max_len=1990)
             first_chunk = chunks[0] if chunks else reply_text[:1990]
-            second_chunk = chunks[1] if len(
+            second_chunk = chunks[1] if len(chunks) > 1 else ""
+
+            await self.human_pause(
+                message.channel,
+                clean_text,
+                first_chunk,
+                min_read_delay=1.5,
+                max_read_delay=5.0,
+                min_type_delay=1.2,
+                max_type_delay=14.0,
+                chars_per_second=28.0,
+                allow_mid_pauses=True,
+            )
+
+            sent = await message.reply(first_chunk, mention_author=False)
+            if emoji:
+                try:
+                    await message.add_reaction(emoji)
+                except discord.HTTPException:
+                    pass
+
+            if second_chunk:
+                if hasattr(message.channel, "typing"):
+                    async with message.channel.typing():
+                        await asyncio.sleep(random.uniform(1.0, 2.0))
+                else:
+                    await asyncio.sleep(random.uniform(1.0, 2.0))
+                await message.channel.send(
+                    second_chunk,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+        except Exception as e:
+            await self.log_error("Gemini Generation", e, message=message)
+            if self.chat_histories[channel_id]:
+                self.chat_histories[channel_id].pop()
+            await message.reply("My neural net hit a temporary snag. Try again in a moment.")
+
+        await self.process_commands(message)
 
 
 if __name__ == "__main__":
