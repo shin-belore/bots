@@ -19,15 +19,15 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 
 class BufferedVoiceSink(voice_recv.AudioSink):
     def __init__(self, cog: "VoiceChatPlugin", silence_sec: float = 1.0, max_sec: float = 12.0):
-        super().__init__(filter=None)
         self.cog = cog
         self.silence_sec = silence_sec
-        self.max_bytes = int(48000 * 2 * 2 * max_sec)  # 48kHz stereo 16-bit PCM
+        self.max_bytes = int(48000 * 2 * 2 * max_sec)
         self._buffers: dict[int, bytearray] = {}
         self._last_seen: dict[int, float] = {}
         self._users: dict[int, discord.User | discord.Member] = {}
         self._guild_id: int | None = None
         self._flusher_task: asyncio.Task | None = None
+        super().__init__()
 
     def attach_guild(self, guild_id: int) -> None:
         self._guild_id = guild_id
