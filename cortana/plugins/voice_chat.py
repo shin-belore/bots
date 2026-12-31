@@ -136,7 +136,7 @@ class VoiceChatPlugin(commands.Cog):
 
         sink = BufferedVoiceSink(self)
         sink.attach_guild(ctx.guild.id)
-        vc.listen(sink)
+        # vc.listen(sink)
         await ctx.reply(f"Connected to **{channel.name}**—speak when ready.", mention_author=False)
 
     @commands.command(name="leave")
