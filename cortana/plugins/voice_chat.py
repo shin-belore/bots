@@ -132,7 +132,7 @@ class VoiceChatPlugin(commands.Cog):
             await ctx.guild.voice_client.move_to(channel)
             vc = ctx.guild.voice_client
         else:
-            vc = await channel.connect(cls=voice_recv.VoiceRecvClient)
+            vc = await channel.connect(cls=discord.VoiceClient)
 
         sink = BufferedVoiceSink(self)
         sink.attach_guild(ctx.guild.id)
