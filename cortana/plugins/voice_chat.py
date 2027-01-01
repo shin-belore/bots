@@ -113,12 +113,11 @@ class VoiceChatPlugin(commands.Cog):
 
     @commands.command(name="say")
     async def say_text(self, ctx: commands.Context, *, text: str):
-        """Speak text in the current voice channel using edge-tts."""
         vc = ctx.guild.voice_client if ctx.guild else None
-        if not vc or not isinstance(vc, discord.VoiceClient):
-            await ctx.reply("Run `!join` first.", mention_author=False)
+        if not vc or not vc.is_connected():
+            await ctx.reply("Join a voice channel with `!join` first.", mention_author=False)
             return
-        await self._speak_reply(vc, text)
+        await self._speak_reply(vc, text, fallback_channel=ctx.channel)
 
     @commands.command(name="join")
     async def join_voice(self, ctx: commands.Context):
@@ -187,7 +186,37 @@ class VoiceChatPlugin(commands.Cog):
         )
         return (resp.text or "").strip()
 
-    async def _speak_reply(self, vc: discord.VoiceClient, text: str) -> None:
+    @staticmethod
+    def _can_encrypt_voice(vc: discord.VoiceClient | None) -> bool:
+        if not vc or not vc.is_connected():
+            return False
+        conn = getattr(vc, "_connection", None)
+        if conn is None:
+            return False
+        dave_ver = getattr(conn, "dave_protocol_version", 0) or 0
+        if dave_ver == 0:
+            return True
+        can_encrypt = getattr(conn, "can_encrypt", None)
+        if isinstance(can_encrypt, bool):
+            return can_encrypt
+        dave_sess = getattr(conn, "dave_session", None)
+        return bool(dave_sess is not None and getattr(dave_sess, "ready", False))
+
+    async def _send_tts_fallback(
+        self,
+        channel: discord.abc.Messageable | None,
+        mp3_path: Path,
+    ) -> None:
+        if channel is None or not mp3_path.exists() or mp3_path.stat().st_size == 0:
+            return
+        await channel.send(file=discord.File(mp3_path, filename="cortana_reply.mp3"))
+
+    async def _speak_reply(
+        self,
+        vc: discord.VoiceClient,
+        text: str,
+        fallback_channel: discord.abc.Messageable | None = None,
+    ) -> None:
         if not vc or not vc.is_connected():
             return
         with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
@@ -201,22 +230,15 @@ class VoiceChatPlugin(commands.Cog):
             )
             await communicate.save(str(mp3_path))
             size = mp3_path.stat().st_size if mp3_path.exists() else 0
-            conn = getattr(vc, "_connection", None)
-            dave_sess = getattr(conn, "dave_session", None)
-            print(
-                f"[VoiceTTS] Saved {mp3_path} ({size} bytes), "
-                f"dave_ver={getattr(conn, 'dave_protocol_version', None)}, "
-                f"dave_ready={getattr(dave_sess, 'ready', None)}, "
-                f"mode={getattr(conn, 'mode', None)}",
-                flush=True,
-            )
             if size == 0:
                 return
 
-            # Temporary 440Hz test tone to isolate discord.py transmit vs edge-tts MP3
+            if not self._can_encrypt_voice(vc):
+                await self._send_tts_fallback(fallback_channel, mp3_path)
+                return
+
             source = discord.FFmpegPCMAudio(
-                "sine=frequency=440:duration=2",
-                before_options="-f lavfi",
+                str(mp3_path),
                 options="-ar 48000 -ac 2",
             )
             done = asyncio.Event()
@@ -236,7 +258,13 @@ class VoiceChatPlugin(commands.Cog):
         finally:
             mp3_path.unlink(missing_ok=True)
 
-    async def _handle_utterance(self, guild: discord.Guild, user: discord.Member, wav_bytes: bytes):
+    async def _handle_utterance(
+        self,
+        guild: discord.Guild,
+        user: discord.Member,
+        wav_bytes: bytes,
+        fallback_channel: discord.abc.Messageable | None = None,
+    ):
         try:
             transcript = await self._transcribe_wav(wav_bytes)
             if not transcript or len(transcript) < 2:
@@ -283,7 +311,10 @@ class VoiceChatPlugin(commands.Cog):
 
             vc = guild.voice_client
             if isinstance(vc, discord.VoiceClient):
-                await self._speak_reply(vc, reply)
+                target_channel = fallback_channel
+                if target_channel is None and hasattr(self, "_text_channels"):
+                    target_channel = self._text_channels.get(guild.id)
+                await self._speak_reply(vc, reply, fallback_channel=target_channel)
         except Exception as e:
             await self.bot.log_error("Voice Chat Pipeline", e)
         finally:
