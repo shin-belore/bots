@@ -188,29 +188,44 @@ class VoiceChatPlugin(commands.Cog):
         return (resp.text or "").strip()
 
     async def _speak_reply(self, vc: discord.VoiceClient, text: str) -> None:
-    if not vc or not vc.is_connected():
-        return
-    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
-        mp3_path = Path(tmp.name)
-    try:
-        communicate = edge_tts.Communicate(
-            text[:600],
-            voice=VOICE_NAME,
-            rate=VOICE_RATE,
-            pitch=VOICE_PITCH,
-        )
-        await communicate.save(str(mp3_path))
-        size = mp3_path.stat().st_size if mp3_path.exists() else 0
-        print(f"[VoiceTTS] Saved {mp3_path} ({size} bytes), dave={getattr(vc, 'dave_session', None) is not None}", flush=True)
-        if size == 0:
+        if not vc or not vc.is_connected():
             return
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+            mp3_path = Path(tmp.name)
+        try:
+            communicate = edge_tts.Communicate(
+                text[:600],
+                voice=VOICE_NAME,
+                rate=VOICE_RATE,
+                pitch=VOICE_PITCH,
+            )
+            await communicate.save(str(mp3_path))
+            size = mp3_path.stat().st_size if mp3_path.exists() else 0
+            print(f"[VoiceTTS] Saved {mp3_path} ({size} bytes), dave={getattr(vc, 'dave_session', None) is not None}", flush=True)
+            if size == 0:
+                return
 
-        source = discord.FFmpegPCMAudio(
-            str(mp3_path),
-            before_options="-nostdin",
-            options="-vn -ar 48000 -ac 2 -af volume=2.0",
-        )
-        done = asyncio.Event()
+            source = discord.FFmpegPCMAudio(
+                str(mp3_path),
+                before_options="-nostdin",
+                options="-vn -ar 48000 -ac 2 -af volume=2.0",
+            )
+            done = asyncio.Event()
+
+            def _after(err):
+                if err:
+                    asyncio.run_coroutine_threadsafe(
+                        self.bot.log_error("Voice TTS Playback", err),
+                        self.bot.loop,
+                    )
+                self.bot.loop.call_soon_threadsafe(done.set)
+
+            if vc.is_playing():
+                vc.stop()
+            vc.play(source, after=_after)
+            await done.wait()
+        finally:
+            mp3_path.unlink(missing_ok=True)
 
     async def _handle_utterance(self, guild: discord.Guild, user: discord.Member, wav_bytes: bytes):
         try:
@@ -258,7 +273,7 @@ class VoiceChatPlugin(commands.Cog):
                 await server_mem.save_turn(vc_channel_id, "model", reply)
 
             vc = guild.voice_client
-            if isinstance(vc, voice_recv.VoiceRecvClient):
+            if isinstance(vc, discord.VoiceClient):
                 await self._speak_reply(vc, reply)
         except Exception as e:
             await self.bot.log_error("Voice Chat Pipeline", e)
