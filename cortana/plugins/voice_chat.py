@@ -201,14 +201,23 @@ class VoiceChatPlugin(commands.Cog):
             )
             await communicate.save(str(mp3_path))
             size = mp3_path.stat().st_size if mp3_path.exists() else 0
-            print(f"[VoiceTTS] Saved {mp3_path} ({size} bytes), dave={getattr(vc, 'dave_session', None) is not None}", flush=True)
+            conn = getattr(vc, "_connection", None)
+            dave_sess = getattr(conn, "dave_session", None)
+            print(
+                f"[VoiceTTS] Saved {mp3_path} ({size} bytes), "
+                f"dave_ver={getattr(conn, 'dave_protocol_version', None)}, "
+                f"dave_ready={getattr(dave_sess, 'ready', None)}, "
+                f"mode={getattr(conn, 'mode', None)}",
+                flush=True,
+            )
             if size == 0:
                 return
 
+            # Temporary 440Hz test tone to isolate discord.py transmit vs edge-tts MP3
             source = discord.FFmpegPCMAudio(
-                str(mp3_path),
-                before_options="-nostdin",
-                options="-vn -ar 48000 -ac 2 -af volume=2.0",
+                "sine=frequency=440:duration=2",
+                before_options="-f lavfi",
+                options="-ar 48000 -ac 2",
             )
             done = asyncio.Event()
 
