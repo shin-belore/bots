@@ -115,7 +115,7 @@ class VoiceChatPlugin(commands.Cog):
     async def say_text(self, ctx: commands.Context, *, text: str):
         """Speak text in the current voice channel using edge-tts."""
         vc = ctx.guild.voice_client if ctx.guild else None
-        if not vc or not isinstance(vc, voice_recv.VoiceRecvClient):
+        if not vc or not isinstance(vc, discord.VoiceClient):
             await ctx.reply("Run `!join` first.", mention_author=False)
             return
         await self._speak_reply(vc, text)
@@ -187,7 +187,7 @@ class VoiceChatPlugin(commands.Cog):
         )
         return (resp.text or "").strip()
 
-    async def _speak_reply(self, vc: voice_recv.VoiceRecvClient, text: str) -> None:
+    async def _speak_reply(self, vc: discord.VoiceClient, text: str) -> None:
         if not vc or not vc.is_connected():
             return
         with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
