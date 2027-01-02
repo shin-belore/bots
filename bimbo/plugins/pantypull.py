@@ -8,10 +8,15 @@ from discord import app_commands
 from discord.ext import commands
 from redgifs.aio import API
 from redgifs.enums import Order
+from redgifs.errors import InvalidTag
 
 from plugins.media_grabber import MAX_SIZE_BYTES, compress_image, compress_video
 
-PANTYPULL_TAGS = ["panty peel", "upskirt"]
+RAW_PANTYPULL_TAGS = os.environ["PANTYPULL_TAGS"]
+PANTYPULL_TAGS: list[str] = list(
+    dict.fromkeys(part.strip().lower() for part in RAW_PANTYPULL_TAGS.split(",") if part.strip())
+)
+
 MIN_VIDEO_BYTES = 10_000
 MIN_IMAGE_BYTES = 1_024
 
@@ -63,6 +68,24 @@ class PantypullPlugin(commands.Cog):
         if self.rg_api:
             await self.rg_api.close()
 
+    async def _ensure_logged_in(self, force_refresh: bool = False) -> API:
+        if force_refresh and self.rg_api is not None:
+            try:
+                await self.rg_api.close()
+            except Exception:
+                pass
+            self.rg_api = None
+
+        if self.rg_api is None:
+            self.rg_api = API()
+            await self.rg_api.login()
+        return self.rg_api
+
+    @staticmethod
+    def _is_token_expired(exc: Exception) -> bool:
+        text = str(exc)
+        return "TokenExpired" in text or getattr(exc, "status", None) == 401
+
     def _is_exempt(self, interaction: discord.Interaction) -> bool:
         if OWNER_USER_ID is not None and interaction.user.id == OWNER_USER_ID:
             return True
@@ -87,7 +110,7 @@ class PantypullPlugin(commands.Cog):
     @app_commands.command(name="pantypull", description="Fetch a random RedGIFs clip or image")
     @app_commands.describe(
         media_type="Optional: video or image",
-        tag="Optional: RedGIFs tag to search (defaults to a random preset tag)",
+        tag="Optional: RedGIFs tag to search",
     )
     @app_commands.choices(
         media_type=[
@@ -111,7 +134,7 @@ class PantypullPlugin(commands.Cog):
                 return
 
         await interaction.response.defer(thinking=True)
-        assert self.rg_api is not None
+        rg_api = await self._ensure_logged_in()
 
         chosen_type = media_type.value if media_type else random.choice(["video", "image"])
         clean_tag = (tag or "").strip().lower()
@@ -121,7 +144,14 @@ class PantypullPlugin(commands.Cog):
 
         try:
             if chosen_type == "video":
-                result = await self.rg_api.search(chosen_tag, order=Order.TRENDING, count=20)
+                try:
+                    result = await rg_api.search(chosen_tag, order=Order.TRENDING, count=20)
+                except Exception as e:
+                    if not self._is_token_expired(e):
+                        raise
+                    rg_api = await self._ensure_logged_in(force_refresh=True)
+                    result = await rg_api.search(chosen_tag, order=Order.TRENDING, count=20)
+
                 items = list(result.gifs) if result and result.gifs else []
                 random.shuffle(items)
 
@@ -130,7 +160,7 @@ class PantypullPlugin(commands.Cog):
                     if not hd_url:
                         continue
                     raw_file = f"/tmp/pp_{item.id}.mp4"
-                    await self.rg_api.download(hd_url, raw_file)
+                    await rg_api.download(hd_url, raw_file)
                     if not os.path.exists(raw_file) or os.path.getsize(raw_file) < MIN_VIDEO_BYTES:
                         continue
                     if os.path.getsize(raw_file) > MAX_SIZE_BYTES:
@@ -144,7 +174,14 @@ class PantypullPlugin(commands.Cog):
                     )
                     return
             else:
-                result = await self.rg_api.search_image(chosen_tag, order=Order.TRENDING, count=20)
+                try:
+                    result = await rg_api.search_image(chosen_tag, order=Order.TRENDING, count=20)
+                except Exception as e:
+                    if not self._is_token_expired(e):
+                        raise
+                    rg_api = await self._ensure_logged_in(force_refresh=True)
+                    result = await rg_api.search_image(chosen_tag, order=Order.TRENDING, count=20)
+
                 items = list(result.images) if result and result.images else []
                 random.shuffle(items)
 
@@ -153,7 +190,7 @@ class PantypullPlugin(commands.Cog):
                     if not hd_url:
                         continue
                     raw_file = f"/tmp/pp_{item.id}.jpg"
-                    await self.rg_api.download(hd_url, raw_file)
+                    await rg_api.download(hd_url, raw_file)
                     if not os.path.exists(raw_file) or os.path.getsize(raw_file) < MIN_IMAGE_BYTES:
                         continue
                     if os.path.getsize(raw_file) > MAX_SIZE_BYTES:
@@ -167,9 +204,9 @@ class PantypullPlugin(commands.Cog):
                     )
                     return
 
-            await interaction.followup.send(
-                f"Couldn't pull a clean clip for `{chosen_tag}` right now—try `/pantypull` again."
-            )
+            await interaction.followup.send("That tag is not available.", ephemeral=True)
+        except InvalidTag:
+            await interaction.followup.send("That tag is not available.", ephemeral=True)
         except Exception as e:
             if hasattr(self.bot, "log_error"):
                 await self.bot.log_error("pantypull", e)
@@ -189,7 +226,7 @@ class PantypullPlugin(commands.Cog):
         current: str,
     ) -> list[app_commands.Choice[str]]:
         needle = current.strip().lower()
-        suggestions = list(dict.fromkeys(PANTYPULL_TAGS + ["ahegao", "girlcock"]))
+        suggestions = list(dict.fromkeys(PANTYPULL_TAGS))
         if needle:
             matches = [t for t in suggestions if needle in t.lower()]
             if needle not in [t.lower() for t in matches]:

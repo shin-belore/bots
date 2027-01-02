@@ -3,3 +3,4 @@
 .env
 *.zip
 *__pycache__
+remote-sync-config.json
